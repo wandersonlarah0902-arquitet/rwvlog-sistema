@@ -33,7 +33,7 @@ def formatar_moeda_br(valor: float) -> str:
     return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-url_torre_base = ler_config("http://127.0.0.1:5000/painel", "").rstrip("/")
+url_torre_base = ler_config("http://127.0.0.1:5000", "").rstrip("/")
 token_torre = ler_config("TORRE_TOKEN", "")
 
 st.title("📦 RWVLOG • Solicitação de Entrega")
