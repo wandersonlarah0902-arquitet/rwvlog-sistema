@@ -12,7 +12,7 @@ if token_torre:
     headers["X-Torre-Token"] = token_torre
 
 payload = {
-    "modalidade": # "Moto" ou "Fiorino"
+    "modalidade":modalidade  
     "cliente_nome": cliente_nome,
     "cliente_whatsapp": cliente_whatsapp,
     "distancia_km": float(distancia),
