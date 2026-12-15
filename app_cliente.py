@@ -7,6 +7,7 @@ import requests
 
 url_torre = "http://127.0.0.1:5000/painel"  # ou a URL pública da Torre
 headers = {"Content-Type": "application/json"}
+token_torre = st.secrets.get("TORRE_TOKEN", "")
 if token_torre:
     headers["X-Torre-Token"] = token_torre
 
