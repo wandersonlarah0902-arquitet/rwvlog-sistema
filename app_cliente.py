@@ -3,6 +3,26 @@ import urllib.parse
 import requests
 import streamlit as st
 from PIL import Image
+import requests
+
+url_torre = "http://127.0.0.1:5000/api/pedido"  # ou a URL pública da Torre
+headers = {"Content-Type": "application/json"}
+if token_torre:
+    headers["X-Torre-Token"] = token_torre
+
+payload = {
+    "modalidade": modalidade,          # "Moto" ou "Fiorino"
+    "cliente_nome": cliente_nome,
+    "cliente_whatsapp": cliente_whatsapp,
+    "distancia_km": float(distancia),
+    "origem": origem,
+    "destino": destino,
+    "observacao": observacao,
+    "valor_bruto": float(valor_final), # opcional: se omitir, a Torre calcula
+}
+
+resp = requests.post(url_torre, json=payload, headers=headers, timeout=10)
+print(resp.status_code, resp.text)
 
 # --- 1. CARREGAMENTO DOS SEGREDOS (BLINDAGEM) ---
 try:
