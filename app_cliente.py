@@ -5,14 +5,13 @@ import streamlit as st
 from PIL import Image
 import requests
 
-url_torre = "http://127.0.0.1:5000/api/pedido"  # ou a URL pública da Torre
+url_torre = "http://127.0.0.1:5000/painel"  # ou a URL pública da Torre
 headers = {"Content-Type": "application/json"}
-token_torre = st.secrets.get("TORRE_TOKEN", "")
 if token_torre:
     headers["X-Torre-Token"] = token_torre
 
 payload = {
-    "modalidade":modalidade  
+    "modalidade": modalidade,          
     "cliente_nome": cliente_nome,
     "cliente_whatsapp": cliente_whatsapp,
     "distancia_km": float(distancia),
@@ -24,7 +23,6 @@ payload = {
 
 resp = requests.post(url_torre, json=payload, headers=headers, timeout=10)
 print(resp.status_code, resp.text)
-
 # --- 1. CARREGAMENTO DOS SEGREDOS (BLINDAGEM) ---
 try:
     BASE_MOTO = float(st.secrets["BASE_MOTO"])
