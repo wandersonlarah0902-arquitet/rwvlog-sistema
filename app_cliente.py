@@ -4,9 +4,6 @@ import streamlit as st
 
 st.set_page_config(page_title="RWVLOG • Área do Cliente", page_icon="📦", layout="centered")
 
-url_torre_base = ler_config("http://127.0.0.1:5000/painel", "").rstrip("/")
-token_torre = ler_config("TORRE_TOKEN", "")
-
 def ler_config(chave: str, padrao: str = "") -> str:
     try:
         if chave in st.secrets:
@@ -30,6 +27,8 @@ def calcular_frete(distancia_km: float, modalidade: str) -> float:
     total = 7.50 + (km * 1.50)
     return round(max(7.50, total), 2)
 
+url_torre_base = ler_config("http://127.0.0.1:5000/painel", "").rstrip("/")
+token_torre = ler_config("TORRE_TOKEN", "")
 
 def formatar_moeda_br(valor: float) -> str:
     return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
