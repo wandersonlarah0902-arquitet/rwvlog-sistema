@@ -1,22 +1,25 @@
-import urllib.parse
-import streamlit as st
-import requests
 import os
+import urllib.parse
+import requests
+import streamlit as st
 from PIL import Image
 
 # --- 1. CARREGAMENTO DOS SEGREDOS (BLINDAGEM) ---
 try:
-    BASE_MOTO = st.secrets["BASE_MOTO"]
-    BASE_LONGA_MOTO = st.secrets["BASE_LONGA_MOTO"]
-    KM_MOTO = st.secrets["KM_MOTO"]
-    BASE_FIORINO = st.secrets["BASE_FIORINO"]
-    KM_FIORINO = st.secrets["KM_FIORINO"]
+    BASE_MOTO = float(st.secrets["BASE_MOTO"])
+    BASE_LONGA_MOTO = float(st.secrets["BASE_LONGA_MOTO"])
+    KM_MOTO = float(st.secrets["KM_MOTO"])
+    BASE_FIORINO = float(st.secrets["BASE_FIORINO"])
+    KM_FIORINO = float(st.secrets["KM_FIORINO"])
     LINK_RASTREIO = st.secrets["LINK_RASTREIO"]
     TOKEN = st.secrets["TELEGRAM_TOKEN"]
     CHAT_ID = st.secrets["CHAT_ID"]
-except Exception as e:
+except Exception:
     st.error("⚠️ Erro de Configuração Crítico: Segredos não encontrados no painel do Streamlit.")
     st.stop()
+
+TORRE_API_URL = str(st.secrets.get("TORRE_API_URL", "")).strip().rstrip("/")
+TORRE_TOKEN = str(st.secrets.get("TORRE_TOKEN", "")).strip()
 
 st.set_page_config(page_title="RWVLOG - Portal de Logística", layout="centered", page_icon="📦")
 
@@ -28,7 +31,6 @@ st.markdown("""
     div[data-testid="stBlock"] { border: 1px solid #333; padding: 20px; border-radius: 10px; background-color: #161a24; }
     .stButton>button { width: 100%; border-radius: 5px; height: 3.5em; font-weight: bold; background-color: #d4af37; color: black; border: none; transition: all 0.3s; }
     .stButton>button:hover { background-color: #b8860b; color: white; transform: scale(1.02); }
-    /* Estilo para inputs */
     input { background-color: #0e1117 !important; color: white !important; border: 1px solid #444 !important; }
     </style>
     """, unsafe_allow_html=True)
@@ -37,7 +39,9 @@ st.markdown("""
 try:
     if os.path.exists("assets/rwv_logo.png"):
         st.image(Image.open("assets/rwv_logo.png"), use_container_width=True)
-except:
+    else:
+        st.markdown("### 📦 RWVLOG - LOGÍSTICA")
+except Exception:
     st.markdown("### 📦 RWVLOG - LOGÍSTICA")
 
 st.markdown("### 🏢 Sistema de Despacho Inteligente")
@@ -57,20 +61,18 @@ with st.container():
         modalidade = st.selectbox("🚚 Modalidade", ["Moto 🏍️", "Fiorino 🚚"])
     with col4:
         distancia = st.number_input("🛣️ KM Estimado", min_value=0.0, step=0.1, help="Distância total da rota")
-        
+
     observacao = st.text_area("💬 Observações Importantes", placeholder="Referências, nome de quem recebe, etc.")
 
 # --- 4. LÓGICA DE CÁLCULO ---
 if modalidade == "Moto 🏍️":
-    # Regra Hermética: Se KM > 10, usa bandeirada longa
     bandeirada = BASE_LONGA_MOTO if distancia > 10 else BASE_MOTO
     total = bandeirada + (distancia * KM_MOTO)
-    valor_final = max(7.50, total) # Valor mínimo de saída
+    valor_final = round(max(7.50, total), 2)
 else:
     total = BASE_FIORINO + (distancia * KM_FIORINO)
-    valor_final = max(35.00, total) # Valor mínimo Fiorino
+    valor_final = round(max(35.00, total), 2)
 
-# Formatação de Moeda (R$)
 valor_formatado = f"R$ {valor_final:,.2f}".replace(",", "v").replace(".", ",").replace("v", ".")
 
 if st.button("📊 SIMULAR VALOR DO FRETE"):
@@ -78,86 +80,99 @@ if st.button("📊 SIMULAR VALOR DO FRETE"):
 
 st.markdown("---")
 
-# --- 5. DISPARO CENTRALIZADO (MENSAGEM CONFIGURADA) ---
+
+def despachar_para_torre(payload_pedido: dict) -> tuple[bool, str]:
+    if not TORRE_API_URL:
+        return False, "TORRE_API_URL não configurada nos secrets."
+    headers = {"Content-Type": "application/json"}
+    if TORRE_TOKEN:
+        headers["X-Torre-Token"] = TORRE_TOKEN
+    try:
+        resp = requests.post(
+            f"{TORRE_API_URL}/api/pedido",
+            json=payload_pedido,
+            headers=headers,
+            timeout=6,
+        )
+        if resp.status_code in (200, 201):
+            return True, "Enviado à Torre de Controle e parceiros."
+        return False, f"Torre respondeu HTTP {resp.status_code}."
+    except Exception as exc:
+        return False, f"Falha ao alcançar a Torre: {exc}"
+
+
+# --- 5. DISPARO CENTRALIZADO (TELEGRAM + TORRE DE CONTROLE) ---
 if st.button("🚀 CONFIRMAR E SOLICITAR AGORA"):
-    if nome and whatsapp and origem and destino and distancia > 0:
-        
-        # O TEXTO QUE VOCÊ PEDIU, FORMATADO PARA O CLIENTE
-        link_grupo = st.secrets["LINK_RASTREIO"]
-        
+    nome_limpo = nome.strip()
+    whats_limpo = "".join(ch for ch in whatsapp if ch.isdigit())
+    origem_limpa = origem.strip()
+    destino_limpo = destino.strip()
+    obs_limpa = observacao.strip()
+
+    if nome_limpo and len(whats_limpo) >= 10 and origem_limpa and destino_limpo and distancia > 0:
         msg_cliente = (
             f"📦 RWVLOG - CONFIRMAÇÃO DE PEDIDO\n\n"
-            f"Olá, {nome}! Sua solicitação foi recebida.\n"
+            f"Olá, {nome_limpo}! Sua solicitação foi recebida.\n"
             f"💰 Valor: {valor_formatado}\n\n"
             f"Para acompanhar o deslocamento e ter suporte em tempo real, entre no nosso grupo oficial:\n"
-            f"🔗 {link_grupo}\n\n"
+            f"🔗 {LINK_RASTREIO}\n\n"
             f"Obrigado por confiar na RWVLOG!"
         )
-        
-        # Prepara o link direto para abrir no seu WhatsApp com a mensagem pronta
+
         texto_url = urllib.parse.quote(msg_cliente)
-        link_direto_whatsapp = f"https://wa.me/55{whatsapp}?text={texto_url}"
-        
-        # Mensagem que vai para o seu Telegram para controle interno
-        texto_telegram = (
-            f"🔔 *NOVO PEDIDO CONFIRMADO*\n"
-            f"👤 Cliente: {nome}\n"
-            f"📍 {origem} ➔ {destino}\n"
-            f"💰 Valor: {valor_formatado}\n\n"
-            f"✅ [ABRIR WHATSAPP E ENVIAR MENSAGEM]({link_direto_whatsapp})"
-        )
-        
-        try:
-            requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage", 
-                          json={"chat_id": CHAT_ID, "text": texto_telegram, "parse_mode": "Markdown"})
-            
-            st.success("✅ Solicitação enviada com sucesso!")
-            
-            # Botão grande no site para você clicar e já enviar a mensagem
-            st.link_button("📲 CLIQUE AQUI PARA ENVIAR MENSAGEM AO CLIENTE", link_direto_whatsapp)
-            
-            st.markdown("---")
-            st.info("💡 *Dica:* Ao clicar no botão acima, o WhatsApp abrirá com o link do grupo já digitado para o cliente.")
-            st.balloons()
-            
-        except Exception as e:
-            st.error(f"Erro ao processar: {e}")
-        
-        try:
-            requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage", 
-                          json={"chat_id": CHAT_ID, "text": texto_telegram, "parse_mode": "Markdown"})
-            
-            # Mostra na tela do site também para garantir
-            st.success("✅ Solicitação enviada!")
-            st.markdown("### 📱 Copie a mensagem abaixo para o cliente:")
-            st.code(msg_cliente) # Isso cria um campo fácil de copiar no site
-            st.balloons()
-        except Exception as e:
-            st.error(f"Erro ao conectar com a central: {e}")
-        
-        # Texto otimizado para o seu Telegram
+        link_direto_whatsapp = f"https://wa.me/55{whats_limpo}?text={texto_url}"
+
+        payload_torre = {
+            "origem": origem_limpa,
+            "destino": destino_limpo,
+            "distancia_km": float(distancia),
+            "valor_bruto": valor_final,
+            "modalidade": modalidade,
+            "cliente_nome": nome_limpo,
+            "observacao": obs_limpa,
+        }
+        torre_ok, torre_msg = despachar_para_torre(payload_torre)
+
+        status_torre_txt = "✅ Despachado para o App/Torre" if torre_ok else f"⚠️ Torre: {torre_msg}"
         texto_telegram = (
             f"🔔 *NOVO PEDIDO DE FRETE*\n"
             f"---------------------------\n"
             f"🛠️ *Modal:* {modalidade}\n"
-            f"👤 *Cliente:* {nome}\n"
-            f"📍 *Coleta:* {origem}\n"
-            f"🏁 *Entrega:* {destino}\n"
+            f"👤 *Cliente:* {nome_limpo}\n"
+            f"📱 *WhatsApp:* {whats_limpo}\n"
+            f"📍 *Coleta:* {origem_limpa}\n"
+            f"🏁 *Entrega:* {destino_limpo}\n"
             f"🛣️ *Distância:* {distancia} KM\n"
             f"💰 *VALOR:* {valor_formatado}\n"
-            f"💬 *Obs:* {observacao}\n"
+            f"💬 *Obs:* {obs_limpa or '-'}\n"
+            f"📡 *Status:* {status_torre_txt}\n"
             f"---------------------------\n"
-            f"📲 *COPIE E ENVIE AO CLIENTE:*\n"
-            f"{msg_cliente}\n\n"
-            f"✅ [Iniciar conversa no WhatsApp](https://wa.me/55{whatsapp})"
+            f"✅ [Abrir WhatsApp do Cliente]({link_direto_whatsapp})"
         )
-        
+
         try:
-            requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage", 
-                          json={"chat_id": CHAT_ID, "text": texto_telegram, "parse_mode": "Markdown"})
-            st.success("✅ Solicitação enviada! O colaborador entrará em contato em breve.")
-            st.balloons()
+            tg_resp = requests.post(
+                f"https://api.telegram.org/bot{TOKEN}/sendMessage",
+                json={"chat_id": CHAT_ID, "text": texto_telegram, "parse_mode": "Markdown"},
+                timeout=6,
+            )
+            tg_ok = tg_resp.ok
         except Exception as e:
-            st.error(f"Erro ao conectar com a central: {e}")
+            tg_ok = False
+            st.error(f"Erro ao notificar no Telegram: {e}")
+
+        if tg_ok or torre_ok:
+            st.success("✅ Solicitação registrada com sucesso!")
+            if torre_ok:
+                st.info("📡 Pedido enviado para a Torre de Controle e disparado para os parceiros conectados no app.")
+            else:
+                st.warning(f"⚠️ {torre_msg} (Aviso enviado no Telegram para despacho manual).")
+
+            st.link_button("📲 CLIQUE AQUI PARA ENVIAR MENSAGEM AO CLIENTE", link_direto_whatsapp)
+            st.markdown("### 📱 Mensagem para o cliente:")
+            st.code(msg_cliente)
+            st.balloons()
+        else:
+            st.error("❌ Não foi possível enviar a solicitação nem ao Telegram nem à Torre.")
     else:
-        st.error("⚠️ Por favor, preencha todos os campos obrigatórios (Nome, WhatsApp, Origem, Destino e Distância).")
+        st.error("⚠️ Por favor, preencha todos os campos obrigatórios (Nome, WhatsApp válido com DDD, Origem, Destino e Distância maior que 0).")
